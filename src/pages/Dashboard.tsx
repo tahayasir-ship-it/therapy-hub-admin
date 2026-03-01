@@ -2,28 +2,64 @@ import AdminLayout from "@/components/AdminLayout";
 import StatCard from "@/components/StatCard";
 import RiskBadge from "@/components/RiskBadge";
 import StatusBadge from "@/components/StatusBadge";
-import { mockPatients, mockDoctors, mockAppointments, mockChats } from "@/data/mockData";
+import { supabase } from "@/integrations/supabase/client";
+import { useQuery } from "@tanstack/react-query";
 import {
-  Users,
-  Stethoscope,
-  ClipboardList,
-  AlertTriangle,
-  Calendar,
-  MessageSquare,
+  Users, Stethoscope, ClipboardList, AlertTriangle, Calendar, MessageSquare,
 } from "lucide-react";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 
 const Dashboard = () => {
-  const highRisk = mockPatients.filter((p) => p.riskLevel === "High");
-  const pendingAppts = mockAppointments.filter((a) => a.status === "Pending");
-  const flaggedChats = mockChats.filter((c) => c.flagged);
+  const { data: patients = [] } = useQuery({
+    queryKey: ["admin-patients"],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("patients")
+        .select("*, profiles:user_id(full_name), doctors:assigned_doctor_id(id, profiles:user_id(full_name))");
+      return data || [];
+    },
+  });
+
+  const { data: doctors = [] } = useQuery({
+    queryKey: ["admin-doctors"],
+    queryFn: async () => {
+      const { data } = await supabase.from("doctors").select("*, profiles:user_id(full_name)");
+      return data || [];
+    },
+  });
+
+  const { data: assessments = [] } = useQuery({
+    queryKey: ["admin-assessments"],
+    queryFn: async () => {
+      const { data } = await supabase.from("assessments").select("*");
+      return data || [];
+    },
+  });
+
+  const { data: appointments = [] } = useQuery({
+    queryKey: ["admin-appointments"],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("appointments")
+        .select("*, patients:patient_id(profiles:user_id(full_name)), doctor:doctor_id(profiles:user_id(full_name))")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      return data || [];
+    },
+  });
+
+  const { data: flaggedChats = [] } = useQuery({
+    queryKey: ["admin-flagged-chats"],
+    queryFn: async () => {
+      const { data } = await supabase.from("chat_messages").select("*").eq("flagged", true);
+      return data || [];
+    },
+  });
+
+  const highRisk = assessments.filter((a: any) => a.risk_level === "High");
+  const pendingAppts = appointments.filter((a: any) => a.status === "Pending");
 
   return (
     <AdminLayout>
@@ -33,65 +69,71 @@ const Dashboard = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <StatCard title="Total Patients" value={mockPatients.length} icon={<Users className="h-5 w-5" />} />
-        <StatCard title="Total Doctors" value={mockDoctors.length} icon={<Stethoscope className="h-5 w-5" />} />
-        <StatCard title="Assessments" value={mockPatients.length} icon={<ClipboardList className="h-5 w-5" />} />
+        <StatCard title="Total Patients" value={patients.length} icon={<Users className="h-5 w-5" />} />
+        <StatCard title="Total Doctors" value={doctors.length} icon={<Stethoscope className="h-5 w-5" />} />
+        <StatCard title="Assessments" value={assessments.length} icon={<ClipboardList className="h-5 w-5" />} />
         <StatCard title="High Risk" value={highRisk.length} icon={<AlertTriangle className="h-5 w-5" />} variant="danger" />
         <StatCard title="Pending Appts" value={pendingAppts.length} icon={<Calendar className="h-5 w-5" />} variant="warning" />
         <StatCard title="Flagged Chats" value={flaggedChats.length} icon={<MessageSquare className="h-5 w-5" />} variant="danger" />
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* High Risk Patients */}
         <div className="rounded-xl border bg-card p-5 shadow-sm animate-fade-in">
           <h2 className="mb-4 text-lg font-semibold text-card-foreground flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-destructive" />
-            High-Risk Patients
+            High-Risk Assessments
           </h2>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Patient</TableHead>
-                <TableHead>Risk</TableHead>
-                <TableHead>Doctor</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {highRisk.map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell className="font-medium">{p.name}</TableCell>
-                  <TableCell><RiskBadge level={p.riskLevel} /></TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{p.assignedDoctor}</TableCell>
+          {highRisk.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No high-risk assessments yet.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Risk</TableHead>
+                  <TableHead>Score</TableHead>
+                  <TableHead>Date</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {highRisk.slice(0, 5).map((a: any) => (
+                  <TableRow key={a.id}>
+                    <TableCell><RiskBadge level={a.risk_level} /></TableCell>
+                    <TableCell>{a.total_score}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{new Date(a.created_at).toLocaleDateString()}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </div>
 
-        {/* Recent Appointments */}
         <div className="rounded-xl border bg-card p-5 shadow-sm animate-fade-in">
           <h2 className="mb-4 text-lg font-semibold text-card-foreground flex items-center gap-2">
             <Calendar className="h-4 w-4 text-primary" />
             Recent Appointments
           </h2>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Patient</TableHead>
-                <TableHead>Doctor</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {mockAppointments.slice(0, 5).map((a) => (
-                <TableRow key={a.id}>
-                  <TableCell className="font-medium">{a.patientName}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{a.doctorName}</TableCell>
-                  <TableCell><StatusBadge status={a.status} /></TableCell>
+          {appointments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No appointments yet.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Patient</TableHead>
+                  <TableHead>Doctor</TableHead>
+                  <TableHead>Status</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {appointments.slice(0, 5).map((a: any) => (
+                  <TableRow key={a.id}>
+                    <TableCell className="font-medium">{(a.patients as any)?.profiles?.full_name || "—"}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{(a.doctor as any)?.profiles?.full_name || "—"}</TableCell>
+                    <TableCell><StatusBadge status={a.status} /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </div>
       </div>
     </AdminLayout>

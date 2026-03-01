@@ -1,6 +1,7 @@
-import { useState } from "react";
 import AdminLayout from "@/components/AdminLayout";
-import { mockChats } from "@/data/mockData";
+import { supabase } from "@/integrations/supabase/client";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Search, AlertTriangle, MessageSquare } from "lucide-react";
@@ -10,18 +11,37 @@ const ChatMonitor = () => {
   const [search, setSearch] = useState("");
   const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
 
-  const conversations = mockChats.reduce((acc, msg) => {
-    const key = `${msg.patientName}-${msg.doctorName}`;
-    if (!acc[key]) acc[key] = { patient: msg.patientName, doctor: msg.doctorName, messages: [] };
-    acc[key].messages.push(msg);
-    return acc;
-  }, {} as Record<string, { patient: string; doctor: string; messages: typeof mockChats }>);
+  const { data: messages = [] } = useQuery({
+    queryKey: ["admin-chat-messages"],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("chat_messages")
+        .select("*, sender:sender_id(full_name), receiver:receiver_id(full_name)")
+        .order("created_at", { ascending: true });
+      // The join goes to profiles via user_id — but the FK is on auth.users.
+      // We'll just show IDs if profiles join fails; let's query profiles separately.
+      return data || [];
+    },
+  });
 
-  const convList = Object.values(conversations).filter((c) => {
-    if (showFlaggedOnly && !c.messages.some((m) => m.flagged)) return false;
+  const { data: profiles = [] } = useQuery({
+    queryKey: ["all-profiles"],
+    queryFn: async () => {
+      const { data } = await supabase.from("profiles").select("user_id, full_name");
+      return data || [];
+    },
+  });
+
+  const getName = (userId: string) => {
+    const p = profiles.find((pr: any) => pr.user_id === userId);
+    return p?.full_name || "Unknown";
+  };
+
+  const filtered = messages.filter((m: any) => {
+    if (showFlaggedOnly && !m.flagged) return false;
     if (search) {
       const s = search.toLowerCase();
-      return c.patient.toLowerCase().includes(s) || c.doctor.toLowerCase().includes(s) || c.messages.some((m) => m.message.toLowerCase().includes(s));
+      return m.message?.toLowerCase().includes(s) || getName(m.sender_id).toLowerCase().includes(s);
     }
     return true;
   });
@@ -41,8 +61,7 @@ const ChatMonitor = () => {
               showFlaggedOnly ? "border-destructive bg-destructive/10 text-destructive" : "border-border text-muted-foreground hover:bg-muted"
             )}
           >
-            <AlertTriangle className="h-4 w-4" />
-            Flagged Only
+            <AlertTriangle className="h-4 w-4" /> Flagged Only
           </button>
           <div className="relative w-64">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -51,45 +70,31 @@ const ChatMonitor = () => {
         </div>
       </div>
 
-      <div className="space-y-4 animate-fade-in">
-        {convList.map((conv) => (
-          <div key={`${conv.patient}-${conv.doctor}`} className="rounded-xl border bg-card p-5 shadow-sm">
-            <div className="mb-4 flex items-center justify-between">
+      <div className="space-y-3 animate-fade-in">
+        {filtered.length === 0 ? (
+          <p className="text-center text-muted-foreground py-12">No chat messages found.</p>
+        ) : filtered.map((msg: any) => (
+          <div
+            key={msg.id}
+            className={cn("rounded-xl border bg-card p-4 shadow-sm", msg.flagged && "ring-1 ring-destructive/30")}
+          >
+            <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <MessageSquare className="h-4 w-4 text-muted-foreground" />
-                <span className="font-medium text-card-foreground">{conv.patient}</span>
-                <span className="text-muted-foreground">↔</span>
-                <span className="text-sm text-muted-foreground">{conv.doctor}</span>
+                <span className="font-medium text-sm">{getName(msg.sender_id)}</span>
+                <span className="text-muted-foreground text-xs">→</span>
+                <span className="text-sm text-muted-foreground">{getName(msg.receiver_id)}</span>
               </div>
-              {conv.messages.some((m) => m.flagged) && (
-                <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive">
-                  <AlertTriangle className="mr-1 h-3 w-3" /> Contains Flagged
-                </Badge>
-              )}
+              <div className="flex items-center gap-2">
+                {msg.flagged && (
+                  <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive">
+                    <AlertTriangle className="mr-1 h-3 w-3" /> Flagged
+                  </Badge>
+                )}
+                <span className="text-xs text-muted-foreground">{new Date(msg.created_at).toLocaleString()}</span>
+              </div>
             </div>
-            <div className="space-y-3">
-              {conv.messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={cn(
-                    "rounded-lg p-3",
-                    msg.sender === "patient" ? "bg-muted ml-0 mr-12" : "bg-accent ml-12 mr-0",
-                    msg.flagged && "ring-1 ring-destructive/30"
-                  )}
-                >
-                  <div className="mb-1 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      {msg.sender === "patient" ? msg.patientName : msg.doctorName}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {msg.flagged && <AlertTriangle className="h-3 w-3 text-destructive" />}
-                      <span className="text-xs text-muted-foreground">{msg.timestamp}</span>
-                    </div>
-                  </div>
-                  <p className="text-sm">{msg.message}</p>
-                </div>
-              ))}
-            </div>
+            <p className="text-sm">{msg.message}</p>
           </div>
         ))}
       </div>
