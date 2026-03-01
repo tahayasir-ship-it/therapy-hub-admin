@@ -10,7 +10,7 @@ import {
   Brain,
 } from "lucide-react";
 
-const links = [
+const adminLinks = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/patients", label: "Patients", icon: Users },
   { to: "/doctors", label: "Doctors", icon: Stethoscope },
@@ -18,14 +18,31 @@ const links = [
   { to: "/chat-monitor", label: "Chat Monitor", icon: MessageSquare },
 ];
 
+const doctorLinks = [
+  { to: "/doctor/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/doctor/patients", label: "My Patients", icon: Users },
+  { to: "/doctor/appointments", label: "Appointments", icon: ClipboardList },
+  { to: "/doctor/chat", label: "Chat", icon: MessageSquare },
+];
+
+const patientLinks = [
+  { to: "/patient/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/patient/assessment", label: "Take Assessment", icon: ClipboardList },
+  { to: "/patient/appointments", label: "Appointments", icon: Stethoscope },
+  { to: "/patient/chat", label: "Chat with Doctor", icon: MessageSquare },
+];
+
 const AdminSidebar = () => {
-  const { logout } = useAuth();
+  const { signOut, role } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    logout();
-    navigate("/login");
+  const handleLogout = async () => {
+    await signOut();
+    navigate("/");
   };
+
+  const links = role === "admin" ? adminLinks : role === "doctor" ? doctorLinks : patientLinks;
+  const roleLabel = role === "admin" ? "Admin Panel" : role === "doctor" ? "Doctor Portal" : "Patient Portal";
 
   return (
     <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col bg-sidebar border-r border-sidebar-border">
@@ -35,7 +52,7 @@ const AdminSidebar = () => {
         </div>
         <div>
           <h1 className="text-sm font-bold text-sidebar-foreground">Smart Therapy</h1>
-          <p className="text-xs text-sidebar-muted">Admin Panel</p>
+          <p className="text-xs text-sidebar-muted">{roleLabel}</p>
         </div>
       </div>
 
@@ -48,18 +65,15 @@ const AdminSidebar = () => {
               `sidebar-link ${isActive ? "sidebar-link-active" : "sidebar-link-inactive"}`
             }
           >
-            <link.icon className="h-4.5 w-4.5" />
+            <link.icon className="h-4 w-4" />
             {link.label}
           </NavLink>
         ))}
       </nav>
 
       <div className="border-t border-sidebar-border px-3 py-4">
-        <button
-          onClick={handleLogout}
-          className="sidebar-link sidebar-link-inactive w-full"
-        >
-          <LogOut className="h-4.5 w-4.5" />
+        <button onClick={handleLogout} className="sidebar-link sidebar-link-inactive w-full">
+          <LogOut className="h-4 w-4" />
           Sign Out
         </button>
       </div>
